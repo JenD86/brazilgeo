@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>SIGMINE Brazil Mining Tenements</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="https://unpkg.com/maplibre-gl@4.1.2/dist/maplibre-gl.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.1.2/dist/maplibre-gl.css" rel="stylesheet">
+  <style>
+    body { margin: 0; padding: 0; }
+    #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+    #controls {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: white;
+      padding: 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      font-family: system-ui, sans-serif;
+      font-size: 13px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    #controls h3 { margin: 0 0 10px 0; font-size: 14px; }
+    .layer-toggle { display: flex; align-items: center; margin: 6px 0; }
+    .layer-toggle input { margin-right: 8px; }
+    .layer-toggle label { cursor: pointer; }
+    .color-dot {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      margin-right: 6px;
+      border: 1px solid rgba(0,0,0,0.3);
+    }
+    #info {
+      position: absolute;
+      bottom: 30px;
+      left: 10px;
+      background: white;
+      padding: 10px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      font-family: system-ui, sans-serif;
+      font-size: 12px;
+      max-width: 350px;
+      display: none;
+    }
+    #info h4 { margin: 0 0 8px 0; }
+    #info table { border-collapse: collapse; width: 100%; }
+    #info td { padding: 2px 4px; border-bottom: 1px solid #eee; }
+    #info td:first-child { font-weight: 600; color: #666; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="controls">
+    <h3>SIGMINE Layers</h3>
+    <div id="layer-list"></div>
+  </div>
+  <div id="info"></div>
+
+  <script>
+    const MARTIN_URL = 'http://localhost:3000';
+    
+    const layers = [
+      { id: 'brasil', name: 'Mining Tenements (Brasil)', color: '#3388ff', opacity: 0.4 },
+      { id: 'bloqueio', name: 'Blocks (Bloqueio)', color: '#ff6b6b', opacity: 0.5 },
+      { id: 'area_servidao', name: 'Easements (Área Servidão)', color: '#feca57', opacity: 0.5 },
+      { id: 'arrendamento', name: 'Leases (Arrendamento)', color: '#1dd1a1', opacity: 0.6 },
+      { id: 'protecao_fonte', name: 'Spring Protection', color: '#5f27cd', opacity: 0.5 },
+      { id: 'reservas_garimpeiras', name: 'Artisanal Reserves', color: '#ff9f43', opacity: 0.6 }
+    ];
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: {
+        version: 8,
+        sources: {
+          'osm': {
+            type: 'raster',
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            attribution: '© OpenStreetMap contributors'
+          }
+        },
+        layers: [{
+          id: 'osm-tiles',
+          type: 'raster',
+          source: 'osm',
+          minzoom: 0,
+          maxzoom: 19
+        }]
+      },
+      center: [-55, -15],
+      zoom: 4
+    });
+
+    map.addControl(new maplibregl.NavigationControl());
+
+    map.on('load', () => {
+      layers.forEach(layer => {
+        map.addSource(layer.id, {
+          type: 'vector',
+          tiles: [`${MARTIN_URL}/${layer.id}/{z}/{x}/{y}`],
+          minzoom: 0,
+          maxzoom: 14
+        });
+
+        map.addLayer({
+          id: `${layer.id}-fill`,
+          type: 'fill',
+          source: layer.id,
+          'source-layer': layer.id,
+          paint: {
+            'fill-color': layer.color,
+            'fill-opacity': layer.opacity
+          }
+        });
+
+        map.addLayer({
+          id: `${layer.id}-outline`,
+          type: 'line',
+          source: layer.id,
+          'source-layer': layer.id,
+          paint: {
+            'line-color': layer.color,
+            'line-width': 1
+          }
+        });
+      });
+
+      buildControls();
+      setupClickHandler();
+    });
+
+    function buildControls() {
+      const list = document.getElementById('layer-list');
+      layers.forEach(layer => {
+        const div = document.createElement('div');
+        div.className = 'layer-toggle';
+        div.innerHTML = `
+          <input type="checkbox" id="toggle-${layer.id}" checked>
+          <label for="toggle-${layer.id}">
+            <span class="color-dot" style="background:${layer.color}"></span>
+            ${layer.name}
+          </label>
+        `;
+        list.appendChild(div);
+
+        div.querySelector('input').addEventListener('change', (e) => {
+          const visibility = e.target.checked ? 'visible' : 'none';
+          map.setLayoutProperty(`${layer.id}-fill`, 'visibility', visibility);
+          map.setLayoutProperty(`${layer.id}-outline`, 'visibility', visibility);
+        });
+      });
+    }
+
+    function setupClickHandler() {
+      const fillLayers = layers.map(l => `${l.id}-fill`);
+      
+      map.on('click', (e) => {
+        const features = map.queryRenderedFeatures(e.point, { layers: fillLayers });
+        const info = document.getElementById('info');
+        
+        if (features.length === 0) {
+          info.style.display = 'none';
+          return;
+        }
+
+        const f = features[0];
+        const layerName = layers.find(l => `${l.id}-fill` === f.layer.id)?.name || f.layer.id;
+        
+        let html = `<h4>${layerName}</h4><table>`;
+        const props = f.properties;
+        const keys = Object.keys(props).slice(0, 10);
+        keys.forEach(k => {
+          if (props[k] !== null && props[k] !== '') {
+            html += `<tr><td>${k}</td><td>${props[k]}</td></tr>`;
+          }
+        });
+        html += '</table>';
+        
+        info.innerHTML = html;
+        info.style.display = 'block';
+      });
+
+      fillLayers.forEach(layerId => {
+        map.on('mouseenter', layerId, () => {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', layerId, () => {
+          map.getCanvas().style.cursor = '';
+        });
+      });
+    }
+  </script>
+</body>
+</html>

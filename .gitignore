@@ -1,0 +1,10 @@
+myenv/
+geojson/
+*.pmtiles
+__pycache__/
+.DS_Store
+data/
+public/.wrangler/
+martin
+martin-cp
+mbtiles
